@@ -1,0 +1,252 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique @db.VarChar(50)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  userType     UserType  @map("user_type")
+  employeeId   Int?      @map("employee_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  employee              Employee?           @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  approvedRegistrations ShiftRegistration[] @relation("Approver")
+  approvedAdvances      SalaryAdvance[]     @relation("AdvanceApprover")
+
+  @@map("users")
+}
+
+model Employee {
+  id                Int       @id @default(autoincrement())
+  fullName          String    @map("full_name") @db.VarChar(100)
+  phone             String    @unique @db.VarChar(15)
+  address           String?   @db.VarChar(255)
+  dob               DateTime? @map("dob") @db.Date
+  cccd              String    @unique @db.VarChar(20)
+  joinDate          DateTime  @map("join_date") @db.Date
+  salaryCoefficient Decimal   @default(1.00) @map("salary_coefficient") @db.Decimal(5, 2)
+  roleId            Int       @map("role_id")
+  active            Boolean   @default(true)
+  deletedAt         DateTime? @map("deleted_at")
+
+  role                 Role                  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  users                User[]
+  shiftRegistrations   ShiftRegistration[]
+  checklistCompletions ChecklistCompletion[] @relation("CompletedBy")
+  salaries             Salary[]
+  salaryAdvances       SalaryAdvance[]
+
+  @@map("employees")
+}
+
+model Role {
+  id               Int       @id @default(autoincrement())
+  name             String    @unique @db.VarChar(50)
+  description      String?   @db.Text
+  baseHourlySalary Decimal   @map("base_hourly_salary") @db.Decimal(10, 2)
+  deletedAt        DateTime? @map("deleted_at")
+
+  employees Employee[]
+  tasks     Task[]
+
+  @@map("roles")
+}
+
+model ShiftType {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(50)
+  startTime DateTime  @map("start_time") @db.Time
+  endTime   DateTime  @map("end_time") @db.Time
+  deletedAt DateTime? @map("deleted_at")
+
+  tasks  Task[]
+  shifts Shift[]
+
+  @@map("shift_types")
+}
+
+model Task {
+  id          Int       @id @default(autoincrement())
+  roleId      Int?      @map("role_id")
+  shiftTypeId Int       @map("shift_type_id")
+  description String    @db.Text
+  isMandatory Boolean   @default(true) @map("is_mandatory")
+  deletedAt   DateTime? @map("deleted_at")
+
+  role                 Role?                 @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  shiftType            ShiftType             @relation(fields: [shiftTypeId], references: [id], onDelete: Cascade)
+  checklistCompletions ChecklistCompletion[]
+
+  @@map("tasks")
+}
+
+model Shift {
+  id          Int       @id @default(autoincrement())
+  date        DateTime  @db.Date
+  shiftTypeId Int       @map("shift_type_id")
+  notes       String?   @db.Text
+  deletedAt   DateTime? @map("deleted_at")
+
+  shiftType     ShiftType           @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  registrations ShiftRegistration[]
+
+  @@unique([date, shiftTypeId])
+  @@map("shifts")
+}
+
+model ShiftRegistration {
+  id               Int                @id @default(autoincrement())
+  shiftId          Int                @map("shift_id")
+  employeeId       Int                @map("employee_id")
+  status           RegistrationStatus @default(pending)
+  registrationDate DateTime           @default(now()) @map("registration_date")
+  approvalDate     DateTime?          @map("approval_date")
+  approverId       Int?               @map("approver_id")
+  deletedAt        DateTime?          @map("deleted_at")
+
+  shift                Shift                 @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  employee             Employee              @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approver             User?                 @relation("Approver", fields: [approverId], references: [id], onDelete: SetNull)
+  checklistCompletions ChecklistCompletion[]
+  attendances          Attendance[]
+  salaryShiftDetails   SalaryShiftDetail[]
+
+  @@map("shift_registrations")
+}
+
+model ChecklistCompletion {
+  id                  Int              @id @default(autoincrement())
+  shiftRegistrationId Int              @map("shift_registration_id")
+  taskId              Int              @map("task_id")
+  completedBy         Int?             @map("completed_by")
+  status              CompletionStatus @default(in_progress)
+  completionTime      DateTime?        @map("completion_time")
+  managerRating       Decimal?         @map("manager_rating") @db.Decimal(3, 1)
+  completionImageUrl  String?          @map("completion_image_url") @db.VarChar(255)
+  notes               String?          @db.Text
+  managerNotes        String?          @map("manager_notes") @db.Text
+  deletedAt           DateTime?        @map("deleted_at")
+
+  shiftRegistration ShiftRegistration @relation(fields: [shiftRegistrationId], references: [id], onDelete: Cascade)
+  task              Task              @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  employee          Employee?         @relation("CompletedBy", fields: [completedBy], references: [id], onDelete: SetNull)
+
+  @@map("checklist_completions")
+}
+
+model Attendance {
+  id                  Int       @id @default(autoincrement())
+  shiftRegistrationId Int       @unique @map("shift_registration_id")
+  checkInTime         DateTime? @map("check_in_time")
+  checkOutTime        DateTime? @map("check_out_time")
+  checkInLat          Decimal?  @map("check_in_lat") @db.Decimal(10, 6)
+  checkInLong         Decimal?  @map("check_in_long") @db.Decimal(10, 6)
+  checkOutLat         Decimal?  @map("check_out_lat") @db.Decimal(10, 6)
+  checkOutLong        Decimal?  @map("check_out_long") @db.Decimal(10, 6)
+  verified            Boolean   @default(false)
+  actualHours         Decimal?  @map("actual_hours") @db.Decimal(5, 2)
+  deletedAt           DateTime? @map("deleted_at")
+
+  shiftRegistration ShiftRegistration @relation(fields: [shiftRegistrationId], references: [id], onDelete: Cascade)
+
+  @@map("attendances")
+}
+
+model Salary {
+  id                 Int          @id @default(autoincrement())
+  employeeId         Int          @map("employee_id")
+  monthYear          DateTime     @map("month_year") @db.Date
+  baseSalary         Decimal      @default(0) @map("base_salary") @db.Decimal(15, 2)
+  advancesTotal      Decimal      @default(0) @map("advances_total") @db.Decimal(15, 2)
+  bonus              Decimal      @default(0) @db.Decimal(15, 2)
+  penalty            Decimal      @default(0) @db.Decimal(15, 2)
+  finalSalary        Decimal      @default(0) @map("final_salary") @db.Decimal(15, 2)
+  status             SalaryStatus @default(pending)
+  paymentDate        DateTime?    @map("payment_date")
+  notes              String?      @db.Text
+  detailsGeneratedAt DateTime?    @map("details_generated_at")
+  deletedAt          DateTime?    @map("deleted_at")
+
+  employee     Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shiftDetails SalaryShiftDetail[]
+
+  @@unique([employeeId, monthYear])
+  @@map("salaries")
+}
+
+model SalaryAdvance {
+  id           Int           @id @default(autoincrement())
+  employeeId   Int           @map("employee_id")
+  amount       Decimal       @db.Decimal(15, 2)
+  requestDate  DateTime      @default(now()) @map("request_date")
+  approvalDate DateTime?     @map("approval_date")
+  approverId   Int?          @map("approver_id")
+  status       AdvanceStatus @default(pending)
+  notes        String?       @db.Text
+  deletedAt    DateTime?     @map("deleted_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approver User?    @relation("AdvanceApprover", fields: [approverId], references: [id], onDelete: SetNull)
+
+  @@map("salary_advances")
+}
+
+model SalaryShiftDetail {
+  id                  Int       @id @default(autoincrement())
+  salaryId            Int       @map("salary_id")
+  shiftRegistrationId Int       @map("shift_registration_id")
+  shiftDate           DateTime  @map("shift_date") @db.Date
+  shiftTypeName       String    @map("shift_type_name") @db.VarChar(50)
+  actualHours         Decimal   @map("actual_hours") @db.Decimal(5, 2)
+  baseHourlySalary    Decimal   @map("base_hourly_salary") @db.Decimal(10, 2)
+  salaryCoefficient   Decimal   @map("salary_coefficient") @db.Decimal(5, 2)
+  shiftSalary         Decimal   @map("shift_salary") @db.Decimal(15, 2)
+  bonus               Decimal   @default(0) @db.Decimal(15, 2)
+  penalty             Decimal   @default(0) @db.Decimal(15, 2)
+  notes               String?   @db.Text
+  deletedAt           DateTime? @map("deleted_at")
+
+  salary            Salary            @relation(fields: [salaryId], references: [id], onDelete: Cascade)
+  shiftRegistration ShiftRegistration @relation(fields: [shiftRegistrationId], references: [id], onDelete: Restrict)
+
+  @@unique([salaryId, shiftRegistrationId])
+  @@map("salary_shift_details")
+}
+
+// Enums
+enum UserType {
+  admin
+  employee
+  customer
+}
+
+enum RegistrationStatus {
+  pending
+  approved
+  rejected
+}
+
+enum CompletionStatus {
+  in_progress
+  completed
+  redo
+  unable
+}
+
+enum SalaryStatus {
+  pending
+  paid
+}
+
+enum AdvanceStatus {
+  pending
+  approved
+  rejected
+}
